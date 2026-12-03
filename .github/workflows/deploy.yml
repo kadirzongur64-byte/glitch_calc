@@ -1,0 +1,50 @@
+﻿name: Build and Deploy Glitch Calc
+
+on:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  build_and_deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu Cek
+        uses: actions/checkout@v4
+
+      - name: Java Kurulumu
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Flutter Kurulumu
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Paketleri Yukle
+        run: flutter pub get
+
+      - name: Web Surumunu Derle
+        run: flutter build web --release --base-href "/glitch_calc/"
+
+      - name: GitHub Pages Yayinla
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./build/web
+
+      - name: Android APK Derle
+        run: flutter build apk --release
+
+      - name: APK Dosyasini Release Olarak Yayinla
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Glitch Calc v1.0.${{ github.run_number }}
+          files: build/app/outputs/flutter-apk/app-release.apk
