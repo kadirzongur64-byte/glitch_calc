@@ -9,9 +9,13 @@ class LevelGenerator {
     '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
   ];
 
-  static Level generateLevel(int levelNumber) {
-    // 1. Bölüm için sabit, öğretici başlangıç seviyesi (Tutorial korunur)
-    if (levelNumber == 1) {
+  static Level generateLevel(
+    int levelNumber, {
+    GameMode mode = GameMode.classic,
+    bool skipTutorial = false,
+  }) {
+    // Klasik Mod 1. Bölüm Öğreticisi (Sadece daha önce tamamlanmadıysa)
+    if (!skipTutorial && mode == GameMode.classic && levelNumber == 1) {
       return Level(
         levelNumber: 1,
         startValue: 0,
@@ -19,13 +23,28 @@ class LevelGenerator {
         maxMoves: 4,
         activeDigits: ['2', '3'],
         activeOperators: ['+', '*'],
+        mode: GameMode.classic,
       );
     }
 
-    // Dış döngü: Geçerli ve tek tuşla çözülemeyen bir bölüm üretene kadar dener
-    for (int outerAttempt = 0; outerAttempt < 50; outerAttempt++) {
+    // Glitch Modu 1. Bölüm Öğreticisi (Sadece daha önce tamamlanmadıysa)
+    if (!skipTutorial && mode == GameMode.glitch && levelNumber == 1) {
+      return Level(
+        levelNumber: 1,
+        startValue: 0,
+        targetValue: 26,
+        maxMoves: 3,
+        activeDigits: ['2', '4'],
+        activeOperators: ['+', '*'],
+        mode: GameMode.glitch,
+        flickeringKey: '4',
+        stuckKey: '2',
+      );
+    }
+
+    for (int outerAttempt = 0; outerAttempt < 80; outerAttempt++) {
       List<String> shuffledDigits = List.from(allDigits)..shuffle(_rng);
-      int digitCount = _rng.nextInt(3) + 2; // 2 ile 4 arası aktif rakam
+      int digitCount = _rng.nextInt(3) + 2;
       List<String> activeDigits = shuffledDigits.take(digitCount).toList();
 
       if (!activeDigits.any((d) => d != '0')) {
@@ -53,7 +72,7 @@ class LevelGenerator {
       int targetSteps = min(2 + (levelNumber ~/ 3), 5);
       int current = possibleOperands[_rng.nextInt(possibleOperands.length)];
       int stepsDone = 0;
-      int safetyCounter = 0; // Sonsuz döngü ve donmayı önleyen sayaç
+      int safetyCounter = 0;
 
       while (stepsDone < targetSteps && safetyCounter < 100) {
         safetyCounter++;
@@ -83,12 +102,37 @@ class LevelGenerator {
         }
       }
 
-      // Hedef sayı 0 olmamalı ve tek tuşla/basamakla doğrudan elde edilememeli
       bool isTrivial = current <= 0 ||
           activeDigits.contains(current.toString()) ||
           possibleOperands.contains(current);
 
       if (stepsDone == targetSteps && !isTrivial) {
+        String? flickeringKey;
+        String? stuckKey;
+
+        if (mode == GameMode.glitch) {
+          if (activeDigits.length >= 2) {
+            flickeringKey = activeDigits[_rng.nextInt(activeDigits.length)];
+          }
+          final candidates = activeDigits
+              .where((d) => d != '0' && d != flickeringKey)
+              .toList();
+          if (candidates.isNotEmpty) {
+            stuckKey = candidates[_rng.nextInt(candidates.length)];
+          }
+
+          if (!_canSolveWithGlitch(
+            target: current,
+            maxMoves: targetSteps + 1,
+            digits: activeDigits,
+            ops: activeOperators,
+            flickeringKey: flickeringKey,
+            stuckKey: stuckKey,
+          )) {
+            continue;
+          }
+        }
+
         return Level(
           levelNumber: levelNumber,
           startValue: 0,
@@ -96,18 +140,88 @@ class LevelGenerator {
           maxMoves: targetSteps + 1,
           activeDigits: activeDigits,
           activeOperators: activeOperators,
+          mode: mode,
+          flickeringKey: flickeringKey,
+          stuckKey: stuckKey,
         );
       }
     }
 
-    // Olağanüstü durumda güvenli varsayılan bölüm
     return Level(
       levelNumber: levelNumber,
       startValue: 0,
-      targetValue: 14,
+      targetValue: 27,
       maxMoves: 3,
       activeDigits: ['2', '5'],
       activeOperators: ['+', '*'],
+      mode: mode,
+      flickeringKey: mode == GameMode.glitch ? '5' : null,
+      stuckKey: mode == GameMode.glitch ? '2' : null,
     );
+  }
+
+  static bool _canSolveWithGlitch({
+    required int target,
+    required int maxMoves,
+    required List<String> digits,
+    required List<String> ops,
+    String? flickeringKey,
+    String? stuckKey,
+  }) {
+    List<int> buildNumbersForMove(int moveIndex) {
+      final availableDigits = digits.where((d) {
+        if (flickeringKey == d && moveIndex % 2 == 0) return false;
+        return true;
+      }).toList();
+
+      final List<String> tokens = availableDigits
+          .map((d) => (stuckKey == d) ? '$d$d' : d)
+          .toList();
+
+      Set<int> nums = {};
+      for (String t1 in tokens) {
+        int v1 = int.parse(t1);
+        if (v1 > 0 || t1 == '0') nums.add(v1);
+        for (String t2 in tokens) {
+          final combined = '$t1$t2';
+          if (combined.length <= 3) {
+            nums.add(int.parse(combined));
+          }
+        }
+      }
+      return nums.toList();
+    }
+
+    Set<int> currentStates = buildNumbersForMove(0).toSet();
+    if (currentStates.contains(target)) return true;
+
+    for (int move = 1; move <= maxMoves; move++) {
+      Set<int> nextStates = {};
+      final operandsForThisMove = buildNumbersForMove(move);
+
+      for (int val in currentStates) {
+        for (String op in ops) {
+          for (int operand in operandsForThisMove) {
+            int? res;
+            if (op == '+') res = val + operand;
+            if (op == '-') res = val - operand;
+            if (op == '*') res = val * operand;
+            if (op == '/' && operand != 0 && val % operand == 0) {
+              res = val ~/ operand;
+            }
+
+            if (res != null) {
+              if (res == target) return true;
+              if (res >= 0 && res <= 999) {
+                nextStates.add(res);
+              }
+            }
+          }
+        }
+      }
+      currentStates = nextStates;
+    }
+
+    return currentStates.contains(target);
   }
 }

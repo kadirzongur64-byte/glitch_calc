@@ -1,11 +1,18 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'dart:math';
+import 'package:flutter/material.dart';
 
 import '../models/level_model.dart';
 import '../services/level_generator.dart';
 
 class GameController extends ChangeNotifier {
+  final GameMode mode;
+  final Random _rng = Random();
+
+  GameController({this.mode = GameMode.classic});
+
   late Level currentLevel;
   int currentLevelNumber = 1;
+  bool isTutorialCompleted = false;
 
   int displayValue = 0;
   int? storedValue;
@@ -15,18 +22,31 @@ class GameController extends ChangeNotifier {
   int? heldValue;
 
   int remainingMoves = 0;
+  int movesTaken = 0;
+  int score = 0;
+  int streak = 0;
+  bool overclockUsed = false;
+  late List<String> runtimeActiveDigits;
+
   bool isWon = false;
   bool isGameOver = false;
   bool isWrongAttempt = false;
   bool isImpossible = false;
 
-  void startNewGame() {
+  void startNewGame({bool skipTutorial = false}) {
+    isTutorialCompleted = skipTutorial;
+    score = 0;
+    streak = 0;
     loadLevel(1);
   }
 
   void loadLevel(int levelNumber) {
     currentLevelNumber = levelNumber;
-    currentLevel = LevelGenerator.generateLevel(levelNumber);
+    currentLevel = LevelGenerator.generateLevel(
+      levelNumber,
+      mode: mode,
+      skipTutorial: isTutorialCompleted,
+    );
     _resetGameState();
     _checkSolvability();
   }
@@ -42,9 +62,39 @@ class GameController extends ChangeNotifier {
     heldValue = null;
     isEnteringNewNumber = true;
     remainingMoves = currentLevel.maxMoves;
+    movesTaken = 0;
+    overclockUsed = false;
+    runtimeActiveDigits = List.from(currentLevel.activeDigits);
     isWon = false;
     isGameOver = false;
     isWrongAttempt = false;
+    notifyListeners();
+  }
+
+  bool isKeyFlickeredOff(String key) {
+    if (mode != GameMode.glitch) return false;
+    if (currentLevel.flickeringKey != key) return false;
+    return movesTaken % 2 == 0;
+  }
+
+  bool isKeyAvailable(String key) {
+    if (key == '=' || key == 'C') return true;
+    if (['+', '-', '*', '/'].contains(key)) {
+      return currentLevel.activeOperators.contains(key);
+    }
+    if (!runtimeActiveDigits.contains(key)) return false;
+    if (isKeyFlickeredOff(key)) return false;
+    return true;
+  }
+
+  void triggerOverclock() {
+    if (mode != GameMode.glitch || overclockUsed || isWon || isGameOver) return;
+    if (runtimeActiveDigits.length <= 1) return;
+
+    overclockUsed = true;
+    remainingMoves += 2;
+    final removedIndex = _rng.nextInt(runtimeActiveDigits.length);
+    runtimeActiveDigits.removeAt(removedIndex);
     notifyListeners();
   }
 
@@ -52,7 +102,7 @@ class GameController extends ChangeNotifier {
     isImpossible = !_canSolve(
       currentLevel.targetValue,
       currentLevel.maxMoves,
-      currentLevel.activeDigits,
+      runtimeActiveDigits,
       currentLevel.activeOperators,
     );
     notifyListeners();
@@ -66,7 +116,6 @@ class GameController extends ChangeNotifier {
   ) {
     if (digits.isEmpty) return false;
 
-    // 1 ve 2 basamaklı yazılabilir tüm sayıları operand havuzuna ekle
     Set<int> validOperands = digits.map((d) => int.parse(d)).toSet();
     for (String d1 in digits) {
       if (d1 == '0') continue;
@@ -130,15 +179,19 @@ class GameController extends ChangeNotifier {
 
   void pressDigit(String digit) {
     if (isWon || isGameOver || remainingMoves <= 0) return;
-    if (!currentLevel.activeDigits.contains(digit)) return;
+    if (!isKeyAvailable(digit)) return;
 
     isWrongAttempt = false;
+    final String input = (mode == GameMode.glitch && currentLevel.stuckKey == digit)
+        ? '$digit$digit'
+        : digit;
+
     if (isEnteringNewNumber) {
-      displayValue = int.parse(digit);
+      displayValue = int.parse(input);
       isEnteringNewNumber = false;
     } else {
-      if (displayValue.abs() < 99999) {
-        displayValue = int.parse('$displayValue$digit');
+      if (displayValue.abs() < 9999) {
+        displayValue = int.parse('$displayValue$input');
       }
     }
     notifyListeners();
@@ -160,6 +213,7 @@ class GameController extends ChangeNotifier {
     pendingOperator = op;
     isEnteringNewNumber = true;
     remainingMoves--;
+    movesTaken++;
     if (remainingMoves <= 0 && displayValue != currentLevel.targetValue) {
       isGameOver = true;
     }
@@ -213,8 +267,12 @@ class GameController extends ChangeNotifier {
     if (displayValue == currentLevel.targetValue) {
       isWon = true;
       isWrongAttempt = false;
+      isTutorialCompleted = true;
+      streak++;
+      score += (remainingMoves + 1) * 100 * streak;
     } else {
       isWrongAttempt = true;
+      streak = 0;
       if (remainingMoves <= 0) {
         isGameOver = true;
       }
@@ -228,6 +286,7 @@ class GameController extends ChangeNotifier {
   }
 
   void skipLevel() {
+    streak = 0;
     loadLevel(currentLevelNumber + 1);
     notifyListeners();
   }

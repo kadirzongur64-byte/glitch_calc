@@ -1,6 +1,6 @@
 ﻿import 'package:flutter/material.dart';
 
-import 'screens/game_screen.dart';
+import 'screens/menu_screen.dart';
 import 'theme/luftrausers_theme.dart';
 
 void main() {
@@ -18,7 +18,7 @@ class GlitchCalcApp extends StatelessWidget {
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: LuftrausersPalette.bgDark,
       ),
-      home: const GameScreen(),
+      home: const MenuScreen(),
     );
   }
 }
